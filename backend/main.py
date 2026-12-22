@@ -170,7 +170,7 @@ class EvaluateRequest(BaseModel):
     destination_units: int | None = Field(default=None, ge=0)
     origin_lambda_12h: float | None = Field(default=None, ge=0.0)
     destination_lambda_12h: float | None = Field(default=None, ge=0.0)
-    unit_hours_to_expiry: float | None = Field(default=None, gt=0.0)
+    unit_hours_to_expiry: float | None = Field(default=None, ge=0.0, le=120.0)
     transit_hours: float | None = Field(default=None, ge=0.0)
     alt_transit_hours_map: dict[str, float] | None = Field(default=None)
     alt_donors_snapshot: dict[str, dict[str, Any]] | None = Field(default=None)
@@ -212,7 +212,7 @@ class WastageDisposeRequest(BaseModel):
 
 
 class ColdChainRequest(BaseModel):
-    hours_to_expiry: float = Field(gt=0.0)
+    hours_to_expiry: float = Field(ge=0.0, le=120.0)
     estimated_transit_minutes: float = Field(ge=0.0)
     dispatch_prep_minutes: float = Field(default=20.0, ge=0.0)
     component_type: str = Field(default="SDP")
@@ -230,7 +230,7 @@ class CreateTransferRequest(BaseModel):
     blood_group: str
     component_type: str = Field(default="SDP")
     volume_ml: int = Field(default=250, ge=10)
-    hours_to_expiry: float = Field(gt=0.0)
+    hours_to_expiry: float = Field(ge=0.0, le=120.0)
     unit_status: str = Field(default="AVAILABLE")
     dispatch_prep_minutes: float = Field(default=20.0, ge=0.0)
     estimated_transit_minutes: float | None = Field(default=None, ge=0.0)
@@ -267,7 +267,7 @@ class ScenarioLabRunRequest(BaseModel):
     destination_units: int = Field(default=2, ge=0, le=50)
     origin_lambda_12h: float = Field(default=1.5, ge=0.0, le=20.0)
     destination_lambda_12h: float = Field(default=0.35, ge=0.0, le=20.0)
-    unit_hours_to_expiry: float = Field(default=10.0, gt=0.0, le=168.0)
+    unit_hours_to_expiry: float = Field(default=10.0, ge=0.0, le=120.0)
     transit_hours: float = Field(default=0.25, ge=0.0, le=48.0)
     hard_floor: int = Field(default=2, ge=0, le=20)
     risk_ceiling: float = Field(default=0.35, gt=0.0, le=1.0)

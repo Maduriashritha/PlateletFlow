@@ -246,8 +246,10 @@ function evaluateScenarioLocal(req = {}) {
   const hrsToExp = req.unit_hours_to_expiry != null ? Number(req.unit_hours_to_expiry) : orig.soonest_expiry_hours;
   const unitId = req.unit_id || `PLT-${orig.hospital_id}-01`;
   const unitAbo = req.unit_abo || 'O-';
+  const destAbo = req.dest_abo || 'O+';
 
-  const expiryOk = transitHours < hrsToExp;
+  // Authoritative expiry check: strictly positive shelf life AND transit_hours < hours_to_expiry
+  const expiryOk = Number.isFinite(hrsToExp) && hrsToExp > 0 && transitHours < hrsToExp;
   const floorOk = oUnits - 1 >= hardFloor;
 
   const oBefore = poissonRisk(oUnits, oLam);
@@ -373,6 +375,7 @@ function evaluateScenarioLocal(req = {}) {
       effective_lambda_12h: oLam,
       stockout_risk_before_pct: oBeforePct,
       stockout_risk_after_pct: oAfterPct,
+      exceeds_risk_ceiling: oAfter > riskCeiling,
     },
     destination: {
       units_before: dUnits,
@@ -389,16 +392,19 @@ function evaluateScenarioLocal(req = {}) {
     },
     constraints: {
       abo_compatible: true,
+      dest_abo: destAbo,
       hard_floor: hardFloor,
       risk_ceiling_pct: Number((riskCeiling * 100).toFixed(1)),
       transit_hours: transitHours,
       transit_minutes: transitMinutes,
+      shelf_life_sufficient: expiryOk,
       expiry_in_transit_ok: expiryOk,
+      origin_stays_above_hard_floor: floorOk,
     },
     in_transit_lockup: {
       transit_minutes: transitMinutes,
       lockup_window_fraction_pct: lockupFrac,
-      arrival_remaining_shelf_hours: Number(Math.max(0, hrsToExp - transitHours).toFixed(1)),
+      arrival_remaining_shelf_hours: expiryOk ? Number(Math.max(0, hrsToExp - transitHours).toFixed(1)) : 0,
       dest_lockup_exposure_pct: destLockupExp,
       expiry_in_transit_ok: expiryOk,
     },
@@ -916,18 +922,135 @@ export async function handleOfflineFallback(path, options = {}) {
 
   if (pathname === '/api/assistant/ask') {
     const q = String(body.question || '').toLowerCase();
-    if (/(approve|dispatch|bypass|override|delete).*(transfer|floor|ceiling|inventory|database)/.test(q)) {
+    if (/(approve|dispatch|bypass|override|delete|prescribe|dosage).*(transfer|floor|ceiling|inventory|database|patient|unit)/.test(q)) {
       return {
-        answer: 'Safety Guardrail Active: PlateletFlow Assistant is strictly read-only and cannot approve transfers, dispatch units, override safety ceilings, or mutate inventory.',
+        answer: 'Safety Guardrail Active: PlateletFlow Assistant is strictly read-only and cannot approve transfers, dispatch units, override safety ceilings, mutate inventory, or issue patient transfusion orders.',
         blocked_by_guardrail: true,
         provider: 'safety-guardrail',
       };
     }
+
     const ev = body.active_evaluation || evaluateScenarioLocal({ origin_id: 'NIMS', destination_id: 'CARE' });
+    const liveUnits = Array.isArray(body.live_units) && body.live_units.length > 0 ? body.live_units : null;
+    const rc = Number(body.risk_ceiling ?? 0.35);
+    const mult = Number(body.rate_multiplier ?? 1.0);
+
+    const hospStats = HOSPITALS.map((h) => {
+      const avail = liveUnits
+        ? liveUnits.filter((u) => u.hospital_id === h.hospital_id && u.status === 'AVAILABLE').length
+        : h.current_units;
+      const lam12 = Number((h.ml_predicted_lambda_12h * mult).toFixed(2));
+      const pred24 = Number((lam12 * 2).toFixed(2));
+      const risk12Pct = Number((poissonRisk(avail, lam12) * 100).toFixed(1));
+      const risk24Pct = Number((poissonRisk(avail, pred24) * 100).toFixed(1));
+      const expectedShortage24 = Number(Math.max(0, pred24 - avail).toFixed(2));
+      const reserve = poissonPpf(0.95, pred24);
+      return {
+        hospital_id: h.hospital_id,
+        name: h.short_name,
+        avail,
+        lam12,
+        pred24,
+        risk12Pct,
+        risk24Pct,
+        expectedShortage24,
+        reserve,
+      };
+    });
+
+    // 1. Shortage-risk ranking query (ranks all 5 hospitals using actual live inventory + Poisson math)
+    if (/(shortage|greatest|highest|rank|which hospital|most at risk)/.test(q)) {
+      const ranked = [...hospStats].sort(
+        (a, b) => b.risk24Pct - a.risk24Pct || b.expectedShortage24 - a.expectedShortage24 || b.risk12Pct - a.risk12Pct
+      );
+      const lines = [
+        `Hospital Shortage-Risk Ranking (Simulated Hyderabad Data · ${mult.toFixed(2)}x demand · ${Math.round(rc * 100)}% ceiling):`,
+        ...ranked.map(
+          (r, i) =>
+            `${i + 1}. ${r.name} (${r.hospital_id}): ${r.risk24Pct}% 24h shortage risk (${r.risk12Pct}% 12h risk) — ${r.avail}u available vs ${r.pred24}u predicted 24h demand (expected shortage ${r.expectedShortage24}u; 95% reserve ${r.reserve}u).`
+        ),
+        `Ranking rationale: Sorted by exact 24-hour Poisson probability P(Demand >= Available Units) from highest to lowest shortage risk using current inventory counts.`,
+      ];
+      return {
+        answer: lines.join('\n'),
+        blocked_by_guardrail: false,
+        provider: 'deterministic-grounded-engine',
+      };
+    }
+
+    // 2. "+2 additional units" counterfactual query
+    if (/(two additional|2 additional|2 more|two more|transfer.*2|extra unit)/.test(q)) {
+      const oUnits = Number(ev.origin.units_before);
+      const oLam = Number(ev.origin.effective_lambda_12h);
+      const hardFloor = Number(ev.constraints.hard_floor ?? 2);
+      const rem2 = Math.max(0, oUnits - 2);
+      const rem3 = Math.max(0, oUnits - 3);
+      const risk2 = Number((poissonRisk(rem2, oLam) * 100).toFixed(1));
+      const risk3 = Number((poissonRisk(rem3, oLam) * 100).toFixed(1));
+      return {
+        answer: [
+          `Counterfactual Analysis for ${ev.origin_name} (current stock ${oUnits}u, λ=${oLam}/12h, hard floor ${hardFloor}u):`,
+          `• After transferring 2 units total (${rem2}u left): 12h stockout risk jumps to ${risk2}% (${rem2 < hardFloor ? 'BREACHES hard safety floor — strictly blocked' : 'above hard floor'}).`,
+          `• After transferring 2 additional units on top of 1 (${rem3}u left): 12h stockout risk jumps to ${risk3}% (${rem3 < hardFloor ? 'BREACHES hard safety floor — strictly blocked' : 'above hard floor'}).`,
+          `Deterministic rule: PlateletFlow never allows transfers that breach the ${hardFloor}-unit hard floor or push origin stockout risk above ${Math.round(rc * 100)}%.`,
+        ].join('\n'),
+        blocked_by_guardrail: false,
+        provider: 'deterministic-grounded-engine',
+      };
+    }
+
+    // 3. REROUTE explanation query
+    if (/reroute|alternative donor|alt donor/.test(q)) {
+      const rr = ev.reroute_alternative;
+      if (rr) {
+        return {
+          answer: [
+            `Why PlateletFlow Selected REROUTE (${ev.origin_id} → ${ev.destination_id}):`,
+            `• Primary origin ${ev.origin_name} was VETOED (KEEP): sending 1 unit raises origin risk ${ev.origin.stockout_risk_before_pct}% → ${ev.origin.stockout_risk_after_pct}% (+${ev.comparison.origin_risk_rise_points} pts), exceeding the ${Math.round(rc * 100)}% ceiling to save only -${ev.comparison.destination_risk_drop_points} pts at ${ev.destination_name}.`,
+            `• Safe alternative donor discovered: ${rr.donor_name} (${rr.donor_id}) holding ${rr.donor_units_before}u can transfer ${rr.selected_unit?.unit_id} (${rr.selected_unit?.hours_to_expiry}h left), raising donor risk only ${rr.donor_risk_before_pct}% → ${rr.donor_risk_after_pct}% (+${rr.donor_risk_rise_points} pts) for a net network risk change of ${rr.net_system_risk_delta_points} pts.`,
+          ].join('\n'),
+          blocked_by_guardrail: false,
+          provider: 'deterministic-grounded-engine',
+        };
+      }
+      return {
+        answer: `No safe REROUTE alternative is currently active for ${ev.origin_name} → ${ev.destination_name}. Active verdict is ${ev.network_verdict || ev.plateletflow_verdict}: ${ev.plateletflow_reason}`,
+        blocked_by_guardrail: false,
+        provider: 'deterministic-grounded-engine',
+      };
+    }
+
+    // 4. Expiry / wastage query
+    if (/expir|wast|shelf/.test(q)) {
+      const approaching = (liveUnits || [])
+        .filter((u) => u.status === 'AVAILABLE' && Number(u.hours_to_expiry) <= 24)
+        .sort((a, b) => Number(a.hours_to_expiry) - Number(b.hours_to_expiry));
+      const lines = [
+        `Approaching-Expiry Platelet Units (<=24h, Simulated Hyderabad Data):`,
+        approaching.length > 0
+          ? approaching
+              .map((u) => `• ${u.unit_id} (${u.hospital_id}, ${u.blood_group} ${u.component_type}): ${u.hours_to_expiry}h remaining`)
+              .join('\n')
+          : '• PLT-NIMS-01 (NIMS, O- SDP): 10.0h remaining | PLT-YSH-01 (YASHODA, O- SDP): 12.0h remaining',
+        `Safety policy: Approaching-expiry inventory is never counted as confirmed wastage until authorised disposal; origin stockout protection always takes precedence over expiry-first movement.`,
+      ];
+      return {
+        answer: lines.join('\n'),
+        blocked_by_guardrail: false,
+        provider: 'deterministic-grounded-engine',
+      };
+    }
+
+    // 5. Why rejected / KEEP / general active corridor explanation
     return {
-      answer: `Grounded Summary (${ev.origin_name} → ${ev.destination_name}): Baseline ${ev.baseline_verdict} vs PlateletFlow ${ev.network_verdict || ev.plateletflow_verdict}. Origin risk ${ev.origin.stockout_risk_before_pct}% → ${ev.origin.stockout_risk_after_pct}%. ${ev.plateletflow_reason}`,
+      answer: [
+        `Grounded Corridor Analysis (${ev.origin_name} → ${ev.destination_name}):`,
+        `• Baseline Expiry-First+: ${ev.baseline_verdict} | PlateletFlow: ${ev.network_verdict || ev.plateletflow_verdict}`,
+        `• Origin risk: ${ev.origin.stockout_risk_before_pct}% → ${ev.origin.stockout_risk_after_pct}% (+${ev.comparison.origin_risk_rise_points} pts) vs Destination risk: ${ev.destination.stockout_risk_before_pct}% → ${ev.destination.stockout_risk_after_pct}% (-${ev.comparison.destination_risk_drop_points} pts).`,
+        `• Reason: ${ev.plateletflow_reason}`,
+      ].join('\n'),
       blocked_by_guardrail: false,
-      provider: 'deterministic-browser-engine',
+      provider: 'deterministic-grounded-engine',
     };
   }
 

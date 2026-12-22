@@ -47,6 +47,7 @@ export default function NetworkScannerPage() {
     networkScan,
     networkScanLoading,
     refreshNetworkScan,
+    oawDiscovery,
     riskCeiling,
     rateMultiplier,
     openPairInDispatch,
@@ -59,9 +60,18 @@ export default function NetworkScannerPage() {
   const scanHospitals = networkScan?.hospitals || [];
   const summary = networkScan?.summary;
 
+  // Mutually exclusive, additive corridor counts summing strictly to total_pairs (20):
+  // total_pairs = directTransferCount + rerouteCount + pureKeepCount
+  // (where totalOriginVetoCount = rerouteCount + pureKeepCount)
+  const directTransferCount = summary?.transfer_count ?? pairs.filter((p) => p.plateletflow_verdict === 'TRANSFER').length;
+  const rerouteCount = summary?.reroute_count ?? pairs.filter((p) => p.network_verdict === 'REROUTE').length;
+  const totalVetoCount = summary?.keep_count ?? pairs.filter((p) => p.plateletflow_verdict === 'KEEP').length;
+  const pureKeepCount = Math.max(0, totalVetoCount - rerouteCount);
+
   const filteredPairs = useMemo(() => {
     if (filter === 'TRANSFER') return pairs.filter((p) => p.plateletflow_verdict === 'TRANSFER');
     if (filter === 'REROUTE') return pairs.filter((p) => p.network_verdict === 'REROUTE');
+    if (filter === 'PURE_KEEP') return pairs.filter((p) => p.plateletflow_verdict === 'KEEP' && p.network_verdict !== 'REROUTE');
     if (filter === 'KEEP') return pairs.filter((p) => p.plateletflow_verdict === 'KEEP');
     if (filter === 'DIVERGED') return pairs.filter((p) => p.diverged);
     return pairs;
@@ -90,7 +100,7 @@ export default function NetworkScannerPage() {
               5-Center Hyderabad All-Pairs Network Scanner
             </h3>
             <p className="text-xs text-slate-500">
-              Evaluated all {summary?.total_pairs ?? 20} directed blood-bank corridors at{' '}
+              Evaluated all {summary?.total_pairs ?? 20} unique directed corridors ({directTransferCount} Direct TRANSFER + {rerouteCount} Vetoed → REROUTE + {pureKeepCount} Pure KEEP = {directTransferCount + rerouteCount + pureKeepCount}; {totalVetoCount} total origin vetoes) at{' '}
               <strong className="font-mono text-[#0F172A]">
                 {Math.round(riskCeiling * 100)}% risk ceiling
               </strong>{' '}
@@ -101,16 +111,36 @@ export default function NetworkScannerPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold ${
+              oawDiscovery?.partnerStatus === 'verified'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : oawDiscovery?.partnerStatus === 'configured' || oawDiscovery?.partnerStatus === 'checking'
+                ? 'border-slate-200 bg-slate-50 text-slate-600'
+                : 'border-amber-200 bg-amber-50 text-amber-900'
+            }`}
+          >
+            Partner Peer:{' '}
+            {oawDiscovery?.partnerStatus === 'verified'
+              ? 'Verified'
+              : oawDiscovery?.partnerStatus === 'reachable'
+              ? 'Reachable'
+              : oawDiscovery?.partnerStatus === 'configured'
+              ? 'Configured'
+              : oawDiscovery?.partnerStatus === 'checking'
+              ? 'Checking…'
+              : 'Unavailable'}
+          </span>
           {summary && (
             <>
               <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 font-mono text-xs font-extrabold text-cyan-900">
-                {summary.transfer_count} Safe TRANSFER
+                {directTransferCount} Direct TRANSFER
               </span>
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-xs font-extrabold text-[#16A34A]">
-                {summary.reroute_count ?? 0} REROUTE Ready
+                {rerouteCount} Vetoed → REROUTE
               </span>
               <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-mono text-xs font-extrabold text-[#D97706]">
-                {summary.keep_count} Origin Veto
+                {pureKeepCount} Pure KEEP
               </span>
             </>
           )}
@@ -251,9 +281,10 @@ export default function NetworkScannerPage() {
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter corridors">
             {[
               { id: 'ALL', label: `All (${pairs.length})` },
-              { id: 'TRANSFER', label: `Safe TRANSFER (${summary?.transfer_count ?? 0})` },
-              { id: 'REROUTE', label: `REROUTE (${summary?.reroute_count ?? 0})` },
-              { id: 'KEEP', label: `Vetoed KEEP (${summary?.keep_count ?? 0})` },
+              { id: 'TRANSFER', label: `Direct TRANSFER (${directTransferCount})` },
+              { id: 'REROUTE', label: `Vetoed → REROUTE (${rerouteCount})` },
+              { id: 'PURE_KEEP', label: `Pure KEEP (${pureKeepCount})` },
+              { id: 'KEEP', label: `All Origin Vetoes (${totalVetoCount})` },
               { id: 'DIVERGED', label: `Divergent (${summary?.divergent_count ?? 0})` },
             ].map((chip) => (
               <button

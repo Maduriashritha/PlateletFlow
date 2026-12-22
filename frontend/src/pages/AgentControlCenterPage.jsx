@@ -107,6 +107,9 @@ export default function AgentControlCenterPage() {
     activePersona,
     setAssistantOpen,
     runtimeToolTraces,
+    oawDiscovery,
+    recheckOawDiscovery,
+    recordAuditEvent,
   } = usePlateletFlow();
 
   const [catalog, setCatalog] = useState(null);
@@ -116,45 +119,9 @@ export default function AgentControlCenterPage() {
   const [actionFeedback, setActionFeedback] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  // Live Open Agentic Web discovery status
-  const [oawStatus, setOawStatus] = useState({
-    centralManifest: null,
-    partnerManifest: null,
-    crossOriginPartner: null,
-    checking: false,
-  });
-
-  const checkOawDiscovery = useCallback(async () => {
-    setOawStatus((prev) => ({ ...prev, checking: true }));
-    const fetchSafe = async (url) => {
-      try {
-        const res = await fetch(url);
-        if (!res.ok) return { ok: false, status: res.status };
-        const json = await res.json();
-        return { ok: true, status: res.status, data: json };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    };
-
-    const [central, partnerSame, partnerCross] = await Promise.all([
-      fetchSafe('/agent-manifest.json'),
-      fetchSafe('/partners/yashoda_care/agent-manifest.json'),
-      fetchSafe('https://plateletflow-partner-network.vercel.app/agent-manifest.json'),
-    ]);
-
-    setOawStatus({
-      centralManifest: central,
-      partnerManifest: partnerSame,
-      crossOriginPartner: partnerCross,
-      checking: false,
-    });
-  }, []);
-
   useEffect(() => {
     fetchAgentToolsCatalog().then(setCatalog).catch(() => {});
-    checkOawDiscovery();
-  }, [checkOawDiscovery]);
+  }, []);
 
   const executeWorkflow = useCallback(
     async (opts) => {
@@ -215,15 +182,37 @@ export default function AgentControlCenterPage() {
       const out = res.result;
       if (!out.ok) {
         setActionFeedback({ ok: false, message: out.reason });
+        await recordAuditEvent({
+          action: 'Safety Veto Enforced',
+          route: `${proposal.origin_id} → ${proposal.destination_id}`,
+          originId: proposal.origin_id,
+          destinationId: proposal.destination_id,
+          unitId: proposal.unit_id,
+          bloodGroup: proposal.blood_group,
+          pfVerdict: proposal.plateletflow_verdict || 'KEEP',
+          reason: out.reason,
+        });
       } else {
         setRunResult((prev) => (prev ? { ...prev, proposal: out.proposal } : prev));
         setRejectReason('');
-        setActionFeedback({
-          ok: true,
-          message:
-            action === 'approve'
-              ? `Approved ${proposal.proposal_id} → initiated 10-stage atomic transfer ${out.atomic_transfer?.transfer_id}!`
-              : `Rejected ${proposal.proposal_id} and recorded decision in immutable audit trail.`,
+        const msg =
+          action === 'approve'
+            ? `Approved ${proposal.proposal_id} → initiated 10-stage atomic transfer ${out.atomic_transfer?.transfer_id}!`
+            : `Rejected ${proposal.proposal_id} and recorded decision in immutable audit trail.`;
+        setActionFeedback({ ok: true, message: msg });
+        await recordAuditEvent({
+          action: action === 'approve' ? (useReroute ? 'Agent Approved REROUTE' : 'Agent Approved Transfer') : 'Agent Rejected Proposal',
+          route: useReroute && proposal.reroute_alternative
+            ? `${proposal.reroute_alternative.donor_id} → ${proposal.destination_id}`
+            : `${proposal.origin_id} → ${proposal.destination_id}`,
+          originId: useReroute && proposal.reroute_alternative ? proposal.reroute_alternative.donor_id : proposal.origin_id,
+          destinationId: proposal.destination_id,
+          unitId: useReroute && proposal.reroute_alternative?.selected_unit
+            ? proposal.reroute_alternative.selected_unit.unit_id
+            : proposal.unit_id,
+          bloodGroup: proposal.blood_group,
+          pfVerdict: proposal.network_verdict || proposal.plateletflow_verdict,
+          reason: action === 'approve' ? msg : `Rejected (${proposal.proposal_id}): ${rejectReason.trim()}`,
         });
       }
     } catch (err) {
@@ -260,81 +249,114 @@ export default function AgentControlCenterPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-[#06B6D4] px-4 py-2.5 text-xs font-extrabold text-[#0F172A] shadow-sm transition hover:bg-cyan-300"
             >
               <Sparkles className="h-4 w-4" />
-              Open Browser BYOK Runtime
+              Open Shared Gemini Runtime
             </button>
             <button
               type="button"
-              onClick={checkOawDiscovery}
+              onClick={recheckOawDiscovery}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#06B6D4] ${oawStatus.checking ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-[#06B6D4] ${oawDiscovery?.checking ? 'animate-spin' : ''}`} />
               Re-check Discovery
             </button>
           </div>
         </div>
 
-        {/* Live Published Public Artifact Discovery Status */}
-        <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3 text-xs">
-          <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
-            <div>
-              <div className="font-bold text-white">PlateletFlow Central Network</div>
+        {/* Live Published Public Artifact Discovery Status (Authoritative Shared Context) */}
+        <div className="mt-4 grid grid-cols-1 gap-2.5 text-xs md:grid-cols-3">
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-white">PlateletFlow Central Network</div>
               <a
                 href="/agent-manifest.json"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px] text-cyan-300 hover:underline"
+                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[10px] text-cyan-300 hover:underline"
               >
-                /agent-manifest.json <ExternalLink className="h-2.5 w-2.5" />
+                <span className="truncate">/agent-manifest.json</span>
+                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
               </a>
             </div>
             <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                oawStatus.centralManifest?.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                oawDiscovery?.centralStatus === 'verified'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : oawDiscovery?.centralStatus === 'checking'
+                  ? 'bg-slate-700 text-slate-300'
+                  : 'bg-rose-500/20 text-rose-300'
               }`}
             >
-              {oawStatus.centralManifest?.ok ? '200 PUBLIC' : 'CHECK'}
+              {oawDiscovery?.centralStatus === 'verified'
+                ? '200 VERIFIED'
+                : oawDiscovery?.centralStatus === 'checking'
+                ? 'CHECKING…'
+                : 'UNAVAILABLE'}
             </span>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
-            <div>
-              <div className="font-bold text-white">Partner Hospital Network (Subpath)</div>
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-white">Partner Network (Local Mirror)</div>
               <a
                 href="/partners/yashoda_care/agent-manifest.json"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px] text-cyan-300 hover:underline"
+                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[10px] text-cyan-300 hover:underline"
               >
-                /partners/yashoda_care/ <ExternalLink className="h-2.5 w-2.5" />
+                <span className="truncate">/partners/yashoda_care/</span>
+                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
               </a>
             </div>
             <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                oawStatus.partnerManifest?.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                oawDiscovery?.partnerSubpathStatus === 'verified'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : oawDiscovery?.partnerSubpathStatus === 'checking'
+                  ? 'bg-slate-700 text-slate-300'
+                  : 'bg-rose-500/20 text-rose-300'
               }`}
             >
-              {oawStatus.partnerManifest?.ok ? '200 PUBLIC' : 'CHECK'}
+              {oawDiscovery?.partnerSubpathStatus === 'verified'
+                ? '200 VERIFIED'
+                : oawDiscovery?.partnerSubpathStatus === 'checking'
+                ? 'CHECKING…'
+                : 'UNAVAILABLE'}
             </span>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
-            <div>
-              <div className="font-bold text-white">Cross-Origin Partner Peer</div>
+          <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-white">Cross-Origin Partner Peer</div>
               <a
                 href="https://plateletflow-partner-network.vercel.app/agent-manifest.json"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px] text-cyan-300 hover:underline"
+                className="inline-flex max-w-full items-center gap-1 truncate font-mono text-[10px] text-cyan-300 hover:underline"
               >
-                plateletflow-partner-network.vercel.app/partner_hospital_network <ExternalLink className="h-2.5 w-2.5" />
+                <span className="truncate">plateletflow-partner-network.vercel.app</span>
+                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
               </a>
             </div>
             <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                oawStatus.crossOriginPartner?.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                oawDiscovery?.partnerStatus === 'verified'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : oawDiscovery?.partnerStatus === 'reachable'
+                  ? 'bg-cyan-500/20 text-cyan-200'
+                  : oawDiscovery?.partnerStatus === 'configured' || oawDiscovery?.partnerStatus === 'checking'
+                  ? 'bg-slate-700 text-slate-300'
+                  : 'bg-rose-500/20 text-rose-300'
               }`}
             >
-              {oawStatus.crossOriginPartner?.ok ? 'CORS LIVE' : 'SUBPATH MODE'}
+              {oawDiscovery?.partnerStatus === 'verified'
+                ? 'VERIFIED'
+                : oawDiscovery?.partnerStatus === 'reachable'
+                ? 'REACHABLE'
+                : oawDiscovery?.partnerStatus === 'configured'
+                ? 'CONFIGURED'
+                : oawDiscovery?.partnerStatus === 'checking'
+                ? 'CHECKING…'
+                : 'UNAVAILABLE'}
             </span>
           </div>
         </div>

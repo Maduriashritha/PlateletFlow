@@ -129,7 +129,31 @@ export default function VerdictTelemetry({
 
   const risePts = comparison.origin_risk_rise_points.toFixed(1);
   const dropPts = comparison.destination_risk_drop_points.toFixed(1);
-  const transitMin = Math.round(constraints.transit_minutes ?? constraints.transit_hours * 60);
+  const transitHours = Number(constraints.transit_hours ?? 0);
+  const transitMin = Math.round(constraints.transit_minutes ?? transitHours * 60);
+  const unitExpiryHours = Number(selected_unit.hours_to_expiry ?? 0);
+
+  // Single authoritative expiry & floor booleans shared across all cards, pills, and banners
+  const shelfLifeOk = Boolean(
+    constraints.shelf_life_sufficient ??
+      constraints.expiry_in_transit_ok ??
+      in_transit_lockup?.expiry_in_transit_ok ??
+      (unitExpiryHours > 0 && transitHours < unitExpiryHours)
+  );
+  const floorOk = Boolean(
+    constraints.origin_stays_above_hard_floor ??
+      origin.units_after >= constraints.hard_floor
+  );
+  const arrivalRemainingHrs = shelfLifeOk
+    ? Number(
+        in_transit_lockup?.arrival_remaining_shelf_hours ??
+          Math.max(0, unitExpiryHours - transitHours).toFixed(1)
+      )
+    : 0;
+  const originExceedsCeiling = Boolean(
+    origin.exceeds_risk_ceiling ??
+      origin.stockout_risk_after_pct > constraints.risk_ceiling_pct
+  );
 
   const takeawayTone =
     displayVerdict === 'PRIORITIZE'
@@ -140,10 +164,12 @@ export default function VerdictTelemetry({
 
   const takeawayText =
     !constraints.abo_compatible
-      ? `Transfer blocked: donor unit (${selected_unit.abo_type}) is ABO-incompatible with destination (${constraints.dest_abo}).`
-      : !constraints.shelf_life_sufficient
-      ? `Expiry-in-transit block: OSRM driving lockup (${transitMin} min) meets or exceeds unit expiry (${selected_unit.hours_to_expiry}h).`
-      : !constraints.origin_stays_above_hard_floor
+      ? `Transfer blocked: donor unit (${selected_unit.abo_type}) is ABO-incompatible with destination (${constraints.dest_abo || 'recipient'}).`
+      : !shelfLifeOk
+      ? unitExpiryHours <= 0
+        ? `Expired unit block: ${selected_unit.unit_id} has 0h remaining shelf life and cannot be transferred.`
+        : `Expiry-in-transit block: OSRM driving time (${transitMin} min / ${transitHours.toFixed(2)}h) meets or exceeds unit expiry (${unitExpiryHours}h).`
+      : !floorOk
       ? `Transfer blocked: ${evaluation.origin_name} must keep at least ${constraints.hard_floor} units on shelf (hard safety floor).`
       : plateletflow_verdict === 'PRIORITIZE'
       ? `Confirmed emergency at ${evaluation.destination_name}: dispatch immediately (${transitMin} min road ETA) while keeping ${evaluation.origin_name}'s ${constraints.hard_floor}-unit floor.`
@@ -158,7 +184,11 @@ export default function VerdictTelemetry({
       ? `Origin Veto → REROUTE via ${reroute_alternative?.donor_id}`
       : displayVerdict === 'TRANSFER'
       ? `Net risk reduced (-${Math.abs(comparison.net_system_risk_delta_points).toFixed(1)} pts)`
-      : origin.exceeds_risk_ceiling
+      : !shelfLifeOk
+      ? 'Shelf-Life Block — Vetoed'
+      : !floorOk
+      ? 'Hard Safety Floor — Vetoed'
+      : originExceedsCeiling
       ? `Exceeds ${constraints.risk_ceiling_pct.toFixed(0)}% ceiling — Vetoed`
       : 'Risk trade-off unfavorable — Vetoed';
 
@@ -212,12 +242,20 @@ export default function VerdictTelemetry({
             <div className="mt-3.5 flex flex-wrap gap-1.5">
               <ConstraintPill ok={constraints.abo_compatible} label={`ABO ${selected_unit.abo_type} OK`} />
               <ConstraintPill
-                ok={constraints.shelf_life_sufficient}
-                label={`${transitMin}m OSRM ETA < ${selected_unit.hours_to_expiry}h expiry`}
+                ok={shelfLifeOk}
+                label={
+                  shelfLifeOk
+                    ? `${transitMin}m (${transitHours.toFixed(2)}h) ETA < ${unitExpiryHours}h expiry`
+                    : `${transitMin}m (${transitHours.toFixed(2)}h) ETA >= ${unitExpiryHours}h expiry`
+                }
               />
               <ConstraintPill
-                ok={constraints.origin_stays_above_hard_floor}
-                label={`Keeps ${origin.units_after} >= ${constraints.hard_floor}u floor`}
+                ok={floorOk}
+                label={
+                  floorOk
+                    ? `Keeps ${origin.units_after} >= ${constraints.hard_floor}u floor`
+                    : `Breaches ${constraints.hard_floor}u floor (${origin.units_after}u left)`
+                }
               />
             </div>
           </div>
@@ -338,7 +376,7 @@ export default function VerdictTelemetry({
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold">
-              {origin.exceeds_risk_ceiling ? (
+              {originExceedsCeiling ? (
                 <>
                   <ShieldAlert className="h-4 w-4 text-[#C8102E]" />
                   <span className="text-[#C8102E]">
@@ -355,7 +393,7 @@ export default function VerdictTelemetry({
               )}
             </span>
             <span className="font-mono text-[11px] text-slate-500">
-              Lockup: {in_transit_lockup?.transit_minutes ?? transitMin} min ({in_transit_lockup?.arrival_remaining_shelf_hours ?? '—'}h arrival shelf)
+              Lockup: {in_transit_lockup?.transit_minutes ?? transitMin} min ({shelfLifeOk ? `${arrivalRemainingHrs}h arrival shelf` : 'UNSAFE — expires in transit'})
             </span>
           </div>
         </article>

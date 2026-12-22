@@ -367,16 +367,16 @@ export default function AnalyticsPage() {
           {/* Network Intelligence Charts Grid */}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             {/* Supply vs Historical Demand */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
                 Historical Daily Demand vs. Current Supply Reference ({filterDays}d)
               </h3>
-              <div className="h-60 w-full">
+              <div className="h-64 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={networkIntel.historical_supply_vs_demand}>
+                  <LineChart data={networkIntel.historical_supply_vs_demand} margin={{ top: 8, right: 14, left: -12, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="date" tick={{ fill: '#64748B', fontSize: 10 }} />
-                    <YAxis tick={{ fill: '#64748B', fontSize: 10 }} />
+                    <XAxis dataKey="date" tick={{ fill: '#64748B', fontSize: 10 }} interval="preserveStartEnd" />
+                    <YAxis tick={{ fill: '#64748B', fontSize: 10 }} width={36} />
                     <Tooltip />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <Line type="monotone" dataKey="observed_demand" name="Historical Observed Demand" stroke="#C8102E" strokeWidth={2.5} dot={{ r: 2 }} />
@@ -387,16 +387,23 @@ export default function AnalyticsPage() {
             </section>
 
             {/* Hospital-Wise Inventory vs 24h Forecast Demand */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
                 Hospital-Wise Inventory vs. Predicted 24h Demand
               </h3>
-              <div className="h-60 w-full">
+              <div className="h-64 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={networkIntel.hospital_distribution}>
+                  <BarChart data={networkIntel.hospital_distribution} margin={{ top: 8, right: 14, left: -12, bottom: 26 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: '#0F172A', fontSize: 10, fontWeight: 600 }} />
-                    <YAxis tick={{ fill: '#64748B', fontSize: 10 }} />
+                    <XAxis
+                      dataKey="hospital_id"
+                      tick={{ fill: '#0F172A', fontSize: 10, fontWeight: 600 }}
+                      interval={0}
+                      angle={-15}
+                      textAnchor="end"
+                      height={42}
+                    />
+                    <YAxis tick={{ fill: '#64748B', fontSize: 10 }} width={36} />
                     <Tooltip />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <Bar dataKey="available_units" name="Available Units" fill="#0F172A" radius={[4, 4, 0, 0]} />
@@ -408,16 +415,16 @@ export default function AnalyticsPage() {
             </section>
 
             {/* Inventory by Blood Group */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
                 Current Inventory by ABO/Rh Blood Group
               </h3>
-              <div className="h-56 w-full">
+              <div className="h-56 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={networkIntel.inventory_by_blood_group}>
+                  <BarChart data={networkIntel.inventory_by_blood_group} margin={{ top: 8, right: 14, left: -12, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="blood_group" tick={{ fill: '#0F172A', fontSize: 11, fontWeight: 700 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: '#64748B', fontSize: 10 }} />
+                    <XAxis dataKey="blood_group" tick={{ fill: '#0F172A', fontSize: 10, fontWeight: 700 }} interval={0} />
+                    <YAxis allowDecimals={false} tick={{ fill: '#64748B', fontSize: 10 }} width={36} />
                     <Tooltip />
                     <Bar dataKey="units" name="Units" fill="#C8102E" radius={[5, 5, 0, 0]} maxBarSize={40} />
                   </BarChart>
@@ -426,16 +433,16 @@ export default function AnalyticsPage() {
             </section>
 
             {/* Expiry Horizon Distribution */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
                 Shelf-Life &amp; Expiry Horizon Distribution (Hours Remaining)
               </h3>
-              <div className="h-56 w-full">
+              <div className="h-56 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={networkIntel.expiry_trend_buckets}>
+                  <BarChart data={networkIntel.expiry_trend_buckets} margin={{ top: 8, right: 14, left: -12, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="bucket" tick={{ fill: '#0F172A', fontSize: 11, fontWeight: 600 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: '#64748B', fontSize: 10 }} />
+                    <XAxis dataKey="bucket" tick={{ fill: '#0F172A', fontSize: 10, fontWeight: 600 }} interval={0} />
+                    <YAxis allowDecimals={false} tick={{ fill: '#64748B', fontSize: 10 }} width={36} />
                     <Tooltip />
                     <Bar dataKey="units" name="Platelet Units" fill="#D97706" radius={[5, 5, 0, 0]} maxBarSize={48} />
                   </BarChart>

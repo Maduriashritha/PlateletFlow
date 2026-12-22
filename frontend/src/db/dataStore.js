@@ -8,6 +8,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { computeExpiryTimestamp } from '../utils/bloodCompatibility';
+import { validateShelfLifeHours } from '../utils/validation';
 
 const IDB_NAME = 'plateletflow_local_db_v1';
 const IDB_VERSION = 1;
@@ -238,7 +239,11 @@ export async function mirrorToLocalDb(units = [], logs = []) {
 }
 
 export async function localUpsertUnit(unit) {
-  await idbPut('platelet_units', unit);
+  const shelf = validateShelfLifeHours(unit?.hours_to_expiry);
+  if (!shelf.valid) {
+    throw new Error(shelf.error);
+  }
+  await idbPut('platelet_units', { ...unit, hours_to_expiry: shelf.value });
   return idbGetAll('platelet_units');
 }
 

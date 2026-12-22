@@ -189,7 +189,7 @@ export default function CommandCenterPage() {
       <section
         id="oaw-assistant-section"
         aria-label="Open Agentic Web Browser Runtime"
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        className="scroll-mt-32 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#0F172A] px-5 py-3 text-white">
           <div>

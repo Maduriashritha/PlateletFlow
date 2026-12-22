@@ -394,7 +394,7 @@ export default function AuditPage() {
               Human Override &amp; Clinician Sign-Off Audit Log ({auditLog.length})
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Persisted in browser localStorage across page navigation and refreshes.
+              Records real clinician &amp; operator actions persisted in IndexedDB / Supabase (Approvals, REROUTEs, Keep-in-Place, Overrides, Agent Safety Veto blocks, Rejections, and Inventory Add/Edit/Delete edits). Read-only page views and background simulations are intentionally excluded—no events are fabricated.
             </p>
           </div>
           {auditLog.length > 0 && (
@@ -433,9 +433,11 @@ export default function AuditPage() {
             <tbody className="divide-y divide-slate-100 bg-white">
               {auditLog.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
-                    No clinician decisions logged yet. Return to <strong>Command Center</strong> to
-                    Approve, REROUTE, Keep in Place, or log a manual Override.
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                    No operator or clinician actions have been executed in this session yet. Real audit entries are created automatically when you{' '}
+                    <strong>Approve, REROUTE, Keep in Place, Override</strong> on Command Center,{' '}
+                    <strong>Approve, Reject, or Test Safety Veto</strong> in Agent Control Center, or{' '}
+                    <strong>Add / Edit / Remove</strong> a platelet unit.
                   </td>
                 </tr>
               ) : (

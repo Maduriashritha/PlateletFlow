@@ -18,6 +18,7 @@ import {
   formatExpiryTimestamp,
   isBloodGroupCompatible,
 } from '../utils/bloodCompatibility';
+import { validateShelfLifeHours, validateUnitInput } from '../utils/validation';
 
 function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
   const isEditing = Boolean(initialUnit);
@@ -26,22 +27,45 @@ function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
   );
   const [bloodGroup, setBloodGroup] = useState(initialUnit?.blood_group || 'O-');
   const [componentType, setComponentType] = useState(initialUnit?.component_type || 'SDP');
-  const [volumeMl, setVolumeMl] = useState(initialUnit?.volume_ml ?? 250);
-  const [hoursToExpiry, setHoursToExpiry] = useState(initialUnit?.hours_to_expiry ?? 24);
+  const [volumeMl, setVolumeMl] = useState(String(initialUnit?.volume_ml ?? 250));
+  const [hoursToExpiryInput, setHoursToExpiryInput] = useState(
+    String(initialUnit?.hours_to_expiry ?? 24)
+  );
   const [status, setStatus] = useState(initialUnit?.status || 'AVAILABLE');
+  const [validationError, setValidationError] = useState('');
 
   if (!open) return null;
 
-  const autoExpiresAt = computeExpiryTimestamp(hoursToExpiry);
+  const shelfCheck = validateShelfLifeHours(hoursToExpiryInput);
+  const sliderVal = shelfCheck.valid ? shelfCheck.value : 0;
+  const autoExpiresAt = shelfCheck.valid ? computeExpiryTimestamp(shelfCheck.value) : null;
 
   const handleComponentChange = (nextComp) => {
     setComponentType(nextComp);
     const meta = COMPONENT_TYPES.find((c) => c.value === nextComp);
-    if (meta) setVolumeMl(meta.defaultVolumeMl);
+    if (meta) setVolumeMl(String(meta.defaultVolumeMl));
+  };
+
+  const handleHoursChange = (rawVal) => {
+    setHoursToExpiryInput(rawVal);
+    const check = validateShelfLifeHours(rawVal);
+    setValidationError(check.valid ? '' : check.error);
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const check = validateUnitInput({
+      hospital_id: hospitalId,
+      blood_group: bloodGroup,
+      component_type: componentType,
+      volume_ml: volumeMl,
+      hours_to_expiry: hoursToExpiryInput,
+    });
+    if (!check.valid) {
+      setValidationError(check.error);
+      return;
+    }
+    setValidationError('');
     const unitId =
       initialUnit?.unit_id ||
       `PLT-${hospitalId}-${String(Math.floor(100 + Math.random() * 900))}`;
@@ -50,9 +74,9 @@ function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
       hospital_id: hospitalId,
       blood_group: bloodGroup,
       component_type: componentType,
-      volume_ml: Math.max(10, Number(volumeMl) || 50),
-      hours_to_expiry: Math.max(0.5, Math.min(120, Number(hoursToExpiry) || 0.5)),
-      expires_at: computeExpiryTimestamp(hoursToExpiry),
+      volume_ml: check.volume_ml,
+      hours_to_expiry: check.hours_to_expiry,
+      expires_at: computeExpiryTimestamp(check.hours_to_expiry),
       status,
       created_at: initialUnit?.created_at || new Date().toISOString(),
     });
@@ -89,7 +113,7 @@ function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 p-5 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="unit-hospital" className="mb-1 block font-bold text-[#0F172A]">
@@ -158,28 +182,30 @@ function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
                 max={450}
                 step={5}
                 value={volumeMl}
-                onChange={(e) => setVolumeMl(Number(e.target.value))}
+                onChange={(e) => setVolumeMl(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono font-bold text-[#0F172A] focus:border-[#06B6D4] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
           {/* Shelf Life Slider + Input + Auto Expiry Timestamp */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <div className={`rounded-xl border p-3.5 ${shelfCheck.valid ? 'border-slate-200 bg-slate-50' : 'border-rose-300 bg-rose-50/60'}`}>
             <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="unit-expiry-slider" className="font-bold text-[#0F172A]">
+              <label htmlFor="unit-expiry-input" className="font-bold text-[#0F172A]">
                 Remaining Shelf Life (0–120 hours)
               </label>
               <div className="flex items-center gap-1.5">
                 <input
-                  type="number"
-                  min={0.5}
-                  max={120}
-                  step={0.5}
-                  value={hoursToExpiry}
-                  onChange={(e) => setHoursToExpiry(Number(e.target.value))}
+                  id="unit-expiry-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={hoursToExpiryInput}
+                  onChange={(e) => handleHoursChange(e.target.value)}
                   aria-label="Remaining Shelf Life Hours"
-                  className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-0.5 font-mono font-bold text-[#0F172A]"
+                  aria-invalid={!shelfCheck.valid}
+                  className={`w-20 rounded-lg border bg-white px-2 py-0.5 font-mono font-bold text-[#0F172A] focus:outline-none ${
+                    shelfCheck.valid ? 'border-slate-300 focus:border-[#06B6D4]' : 'border-[#C8102E] ring-1 ring-[#C8102E]/30'
+                  }`}
                 />
                 <span className="font-mono font-semibold text-slate-500">hrs</span>
               </div>
@@ -187,21 +213,29 @@ function UnitFormModal({ open, onClose, hospitals, initialUnit, onSave }) {
             <input
               id="unit-expiry-slider"
               type="range"
-              min={0.5}
+              min={0}
               max={120}
               step={0.5}
-              value={Math.min(120, Math.max(0.5, Number(hoursToExpiry) || 0.5))}
-              onChange={(e) => setHoursToExpiry(Number(e.target.value))}
+              value={sliderVal}
+              onChange={(e) => handleHoursChange(e.target.value)}
               className="pf-slider w-full"
             />
+            {validationError && (
+              <div
+                role="alert"
+                className="mt-2 rounded-lg border border-rose-200 bg-rose-100/80 px-2.5 py-1.5 text-[11px] font-bold text-[#C8102E]"
+              >
+                {validationError}
+              </div>
+            )}
             <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5 text-[#D97706]" />
                 Auto Expiry Timestamp:
               </span>
-              <strong className="font-mono text-[#0F172A]">
-                {formatExpiryTimestamp(autoExpiresAt)}
-              </strong>
+              <span className="font-mono font-bold text-[#0F172A]">
+                {autoExpiresAt ? formatExpiryTimestamp(autoExpiresAt) : 'Invalid shelf life'}
+              </span>
             </div>
           </div>
 

@@ -190,6 +190,101 @@ export function PlateletFlowProvider({ children }) {
   const [lastActionNotice, setLastActionNotice] = useState('');
   const [activeDispatch, setActiveDispatch] = useState(null);
 
+  // Single authoritative Open Agentic Web discovery & Partner Hospital Network verification state
+  const [oawDiscovery, setOawDiscovery] = useState({
+    checking: true,
+    centralStatus: 'checking', // 'checking' | 'verified' | 'unavailable'
+    partnerSubpathStatus: 'checking',
+    partnerStatus: 'checking', // 'checking' | 'verified' | 'reachable' | 'configured' | 'unavailable'
+    partnerOrigin: 'https://plateletflow-partner-network.vercel.app',
+    partnerNetworkUrl: 'https://plateletflow-partner-network.vercel.app/partner_hospital_network',
+    partnerBrand: 'Partner Hospital Blood Bank Network (CARE & Yashoda)',
+    centralManifest: null,
+    partnerManifest: null,
+    crossOriginPartner: null,
+    lastCheckedAt: null,
+  });
+
+  const recheckOawDiscovery = useCallback(async () => {
+    setOawDiscovery((prev) => ({
+      ...prev,
+      checking: true,
+      centralStatus: prev.centralStatus === 'verified' ? 'verified' : 'checking',
+      partnerStatus: prev.partnerStatus === 'verified' ? 'verified' : 'checking',
+    }));
+
+    const fetchJsonSafe = async (url) => {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) return { ok: false, status: res.status };
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!ct.includes('json')) return { ok: false, status: res.status };
+        const data = await res.json();
+        return { ok: true, status: res.status, data };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    };
+
+    const partnerOrigin = 'https://plateletflow-partner-network.vercel.app';
+    // Only fetch same-origin endpoints on page load so the visitor's browser NEVER contacts
+    // the external partner origin before explicit visitor consent (WWAW 0.3 §3.2 / P5).
+    // Live partner verification runs server-side via Central's `/api/partner/health`.
+    const [central, partnerSame, partnerServerHealth] = await Promise.all([
+      fetchJsonSafe('/agent-manifest.json'),
+      fetchJsonSafe('/partners/yashoda_care/agent-manifest.json'),
+      fetchJsonSafe('/api/partner/health'),
+    ]);
+
+    const partnerAllowedInManifest = Boolean(
+      central.ok &&
+        Array.isArray(central.data?.allowed_peers) &&
+        central.data.allowed_peers.length > 0
+    );
+
+    let partnerStatus = 'unavailable';
+    let partnerVerified = false;
+    let partnerReachable = false;
+    let partnerBrand = 'Partner Hospital Blood Bank Network (CARE & Yashoda)';
+
+    if (partnerServerHealth.ok && partnerServerHealth.data) {
+      const h = partnerServerHealth.data;
+      partnerStatus = h.status || (h.ok ? 'verified' : 'unavailable');
+      partnerVerified = partnerStatus === 'verified';
+      partnerReachable = Boolean(h.manifestOk);
+      partnerBrand = h.brand || partnerBrand;
+    } else if (partnerAllowedInManifest) {
+      // Local dev without Vercel serverless /api/partner/health: partner is configured
+      // in agent-manifest.json, awaiting server health or explicit visitor consent.
+      partnerStatus = 'configured';
+    }
+
+    setOawDiscovery({
+      checking: false,
+      centralStatus: central.ok ? 'verified' : 'unavailable',
+      partnerSubpathStatus: partnerSame.ok ? 'verified' : 'unavailable',
+      partnerStatus,
+      partnerOrigin,
+      partnerNetworkUrl: `${partnerOrigin}/partner_hospital_network`,
+      partnerBrand,
+      centralManifest: central,
+      partnerManifest: partnerSame,
+      crossOriginPartner: {
+        ok: partnerVerified,
+        reachable: partnerReachable,
+        networkVerified: Boolean(partnerServerHealth.data?.networkOk),
+        status: partnerServerHealth.data?.manifestStatus || 0,
+        via: partnerServerHealth.data?.via || 'manifest_only',
+        data: partnerServerHealth.data || null,
+      },
+      lastCheckedAt: partnerServerHealth.data?.checkedAt || new Date().toISOString(),
+    });
+  }, []);
+
+  useEffect(() => {
+    recheckOawDiscovery();
+  }, [recheckOawDiscovery]);
+
   const evalAbortRef = useRef(null);
   const scanAbortRef = useRef(null);
   const didAutoLocateRef = useRef(false);
@@ -611,6 +706,72 @@ export function PlateletFlowProvider({ children }) {
   }, [riskCeiling, rateMultiplier, refreshNetworkScan]);
 
   // =========================================================================
+  // Unified Audit Event Recorder (Real Operator & Clinician Actions Only)
+  // =========================================================================
+
+  const recordAuditEvent = useCallback(
+    async ({ action, route, originId: evOriginId, destinationId: evDestId, unitId, bloodGroup, pfVerdict, reason }) => {
+      const now = new Date();
+      const entry = {
+        id: `LOG-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: now.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+        created_at: now.toISOString(),
+        route: route || 'Hyderabad Network',
+        origin_id: evOriginId || '—',
+        destination_id: evDestId || '—',
+        unit_id: unitId || '—',
+        unitId: unitId || '—',
+        blood_group: bloodGroup || '—',
+        pf_verdict: pfVerdict || 'AUDIT',
+        pfVerdict: pfVerdict || 'AUDIT',
+        action: action || 'Recorded Event',
+        reason: reason || '',
+        data_source:
+          dataSourceMode === 'manual'
+            ? `Manual Entry (${appMode})`
+            : dbStatus.mode === 'supabase'
+            ? 'Supabase Live'
+            : 'IndexedDB Demo',
+        actor_id: activePersona.id,
+        actor_name: activePersona.fullName,
+        actor_role: activePersona.role,
+        app_mode: appMode,
+      };
+
+      const nextLogs = await localAddDecisionLog(entry);
+      setAuditLog(nextLogs);
+      setLastActionNotice(`Logged "${entry.action}" at ${entry.timestamp}`);
+
+      if (dbStatus.mode === 'supabase' && supabaseConfig?.connected) {
+        try {
+          await supabaseInsertDecisionLog(supabaseConfig, {
+            id: entry.id,
+            timestamp: entry.timestamp,
+            route: entry.route,
+            origin_id: entry.origin_id,
+            destination_id: entry.destination_id,
+            unit_id: entry.unit_id,
+            blood_group: entry.blood_group,
+            pf_verdict: entry.pf_verdict,
+            action: entry.action,
+            reason: entry.reason,
+            data_source: entry.data_source,
+            created_at: entry.created_at,
+          });
+        } catch {
+          // persisted locally
+        }
+      }
+      return entry;
+    },
+    [dataSourceMode, dbStatus.mode, supabaseConfig, activePersona, appMode]
+  );
+
+  // =========================================================================
   // Live Database / Manual Entry CRUD & Supabase Sync Handlers
   // =========================================================================
 
@@ -622,6 +783,7 @@ export function PlateletFlowProvider({ children }) {
         );
         return;
       }
+      const existed = units.some((u) => u.unit_id === unitRecord.unit_id);
       if (appMode === 'LIVE' && dbStatus.mode === 'supabase') {
         if (!supabaseSession) {
           setApiError(
@@ -638,9 +800,19 @@ export function PlateletFlowProvider({ children }) {
         setUnits(updated);
       }
       setApiError('');
+      await recordAuditEvent({
+        action: existed ? 'Unit Updated' : 'Unit Added',
+        route: unitRecord.hospital_id,
+        originId: unitRecord.hospital_id,
+        destinationId: '—',
+        unitId: unitRecord.unit_id,
+        bloodGroup: unitRecord.blood_group,
+        pfVerdict: unitRecord.status || 'AVAILABLE',
+        reason: `${existed ? 'Updated' : 'Added'} ${unitRecord.unit_id} (${unitRecord.blood_group} ${unitRecord.component_type}, ${unitRecord.volume_ml} mL, ${unitRecord.hours_to_expiry}h shelf life) at ${unitRecord.hospital_id}.`,
+      });
       setLastActionNotice(`Saved ${unitRecord.unit_id} (${unitRecord.blood_group} ${unitRecord.component_type}) — Poisson risk updated`);
     },
-    [appMode, dbStatus.mode, supabaseConfig, supabaseSession, canModifyHospital, activePersona.label]
+    [units, appMode, dbStatus.mode, supabaseConfig, supabaseSession, canModifyHospital, activePersona.label, recordAuditEvent]
   );
 
   const handleDeleteUnit = useCallback(
@@ -668,9 +840,19 @@ export function PlateletFlowProvider({ children }) {
         setUnits(updated);
       }
       setApiError('');
+      await recordAuditEvent({
+        action: 'Unit Removed',
+        route: target?.hospital_id || 'Inventory',
+        originId: target?.hospital_id || '—',
+        destinationId: '—',
+        unitId,
+        bloodGroup: target?.blood_group || '—',
+        pfVerdict: 'REMOVED',
+        reason: `Removed unit ${unitId}${target ? ` (${target.blood_group} ${target.component_type}, ${target.hours_to_expiry}h left)` : ''} from inventory.`,
+      });
       setLastActionNotice(`Removed ${unitId} — Poisson risk updated`);
     },
-    [units, appMode, dbStatus.mode, supabaseConfig, supabaseSession, canModifyHospital, activePersona.label]
+    [units, appMode, dbStatus.mode, supabaseConfig, supabaseSession, canModifyHospital, activePersona.label, recordAuditEvent]
   );
 
   const transferUnitInDb = useCallback(
@@ -890,63 +1072,18 @@ export function PlateletFlowProvider({ children }) {
     async (actionLabel, reasonText, customEval = null) => {
       const targetEval = customEval || evaluation;
       if (!targetEval) return;
-      const now = new Date();
-      const entry = {
-        id: `LOG-${now.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: now.toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
-        created_at: now.toISOString(),
-        route: `${targetEval.origin_name} → ${targetEval.destination_name}`,
-        origin_id: targetEval.origin_id,
-        destination_id: targetEval.destination_id,
-        unit_id: targetEval.selected_unit?.unit_id || '—',
-        unitId: targetEval.selected_unit?.unit_id || '—',
-        blood_group: targetEval.selected_unit?.abo_type || '—',
-        pf_verdict: targetEval.network_verdict || targetEval.plateletflow_verdict,
-        pfVerdict: targetEval.network_verdict || targetEval.plateletflow_verdict,
+      await recordAuditEvent({
         action: actionLabel,
+        route: `${targetEval.origin_name} → ${targetEval.destination_name}`,
+        originId: targetEval.origin_id,
+        destinationId: targetEval.destination_id,
+        unitId: targetEval.selected_unit?.unit_id || '—',
+        bloodGroup: targetEval.selected_unit?.abo_type || '—',
+        pfVerdict: targetEval.network_verdict || targetEval.plateletflow_verdict,
         reason: reasonText,
-        data_source:
-          dataSourceMode === 'manual'
-            ? `Manual Entry (${appMode})`
-            : dbStatus.mode === 'supabase'
-            ? 'Supabase Live'
-            : 'IndexedDB Demo',
-        actor_id: activePersona.id,
-        actor_name: activePersona.fullName,
-        actor_role: activePersona.role,
-        app_mode: appMode,
-      };
-
-      const nextLogs = await localAddDecisionLog(entry);
-      setAuditLog(nextLogs);
-      setLastActionNotice(`Logged "${actionLabel}" at ${entry.timestamp}`);
-
-      if (dbStatus.mode === 'supabase' && supabaseConfig?.connected) {
-        try {
-          await supabaseInsertDecisionLog(supabaseConfig, {
-            id: entry.id,
-            timestamp: entry.timestamp,
-            route: entry.route,
-            origin_id: entry.origin_id,
-            destination_id: entry.destination_id,
-            unit_id: entry.unit_id,
-            blood_group: entry.blood_group,
-            pf_verdict: entry.pf_verdict,
-            action: entry.action,
-            reason: entry.reason,
-            data_source: entry.data_source,
-            created_at: entry.created_at,
-          });
-        } catch {
-          // persisted locally
-        }
-      }
+      });
     },
-    [evaluation, dataSourceMode, dbStatus.mode, supabaseConfig]
+    [evaluation, recordAuditEvent]
   );
 
   const launchDispatch = useCallback(
@@ -1186,6 +1323,9 @@ export function PlateletFlowProvider({ children }) {
     lastActionNotice,
     auditLog,
     clearAuditLog,
+    recordAuditEvent,
+    oawDiscovery,
+    recheckOawDiscovery,
     activeDispatch,
     setActiveDispatch,
     applyPresetById,

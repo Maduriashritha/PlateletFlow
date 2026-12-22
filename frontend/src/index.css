@@ -26,10 +26,92 @@
     background-color: var(--pf-slate);
     color: var(--pf-navy);
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow-x: clip;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Responsive hardening for embedded Open Agentic Web runtime (#agent-app) across 360px–1440px */
+#agent-app,
+#agent-app * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+#agent-app .ns-app {
+  grid-template-columns: minmax(0, 1fr) 8px minmax(200px, 280px) !important;
+  overflow-x: hidden !important;
+  overflow-y: visible !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+#agent-app .ns-header {
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+#agent-app .ns-main,
+#agent-app .ns-chat,
+#agent-app .ns-agents {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+#agent-app pre,
+#agent-app code {
+  overflow-x: auto;
+  word-break: break-word;
+}
+
+/* Stack #agent-app cleanly inside narrow drawers and below 1180px (covers 1024, 768, 390, 360px) */
+aside #agent-app .ns-app {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+
+aside #agent-app .ns-split {
+  display: none !important;
+}
+
+aside #agent-app .ns-agents {
+  width: 100% !important;
+}
+
+@media (max-width: 1180px) {
+  #agent-app .ns-app {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 8px !important;
+  }
+
+  #agent-app .ns-split {
+    display: none !important;
+  }
+
+  #agent-app .ns-main,
+  #agent-app .ns-agents {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+@media (max-width: 640px) {
+  #agent-app .ns-input-row,
+  #agent-app .ns-composer {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  #agent-app .ns-title {
+    font-size: 15px !important;
   }
 }
 
