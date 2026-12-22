@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Partner Hospital Network — CARE &amp; Yashoda (Open Agentic Web)</title>
+  <link rel="agent-manifest" href="./agent-manifest.json" />
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; background: #F8FAFC; color: #0F172A; margin: 0; padding: 24px; }
+    .card { max-width: 820px; margin: 0 auto 20px; background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 20px; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+    .badge { display: inline-block; background: #0F172A; color: #06B6D4; font-family: monospace; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+    .notice { background: #FEF3C7; border: 1px solid #FDE68A; color: #92400E; padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">OPEN AGENTIC WEB · PARTNER HOSPITAL NETWORK</span>
+    <h1>Hyderabad Partner Blood Bank Network (CARE &amp; Yashoda)</h1>
+    <p>Independently addressable demonstration partner agent network exposing <strong>CARE Hospitals Blood Centre (Banjara Hills)</strong> and <strong>Yashoda Hospitals Blood Centre (Somajiguda)</strong> via WWAW MVP 0.3 manifest &amp; action bridge.</p>
+    <div class="notice"><strong>Simulated Data Notice:</strong> Coordinates are real Hyderabad reference locations; unit counts and demand rates are simulated demonstration fixtures.</div>
+    <p style="font-size:12px;color:#475569;margin-top:12px;">
+      Public Artifacts: <a href="./agent-manifest.json">agent-manifest.json</a> · <a href="./partner_hospital_network.network.json">partner_hospital_network.network.json</a> · <a href="./bridge/action-bridge.html">bridge/action-bridge.html</a>
+    </p>
+  </div>
+  <div class="card">
+    <div id="agent-app"></div>
+  </div>
+  <script type="module">
+    const siteBase = new URL("./", import.meta.url).href;
+    const { boot } = await import("./runtime/index.js");
+    await boot("#agent-app", {
+      originUrl: siteBase,
+      sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
+    });
+  </script>
+</body>
+</html>

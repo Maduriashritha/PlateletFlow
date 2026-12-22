@@ -1,0 +1,93 @@
+{
+  "brand": "PlateletFlow — Agentic Blood Bank Network",
+  "networks": [
+    {
+      "name": "plateletflow_central",
+      "front_man": "network_coordination_agent",
+      "hocon": "./plateletflow_central.network.json",
+      "description": "PlateletFlow Central Agentic Blood Bank Network. Coordinates 5 Hyderabad reference blood centers using an authoritative deterministic Poisson stockout-risk decision engine (KEEP, TRANSFER, REROUTE, PRIORITIZE) and cross-network partner hospital discovery.",
+      "tags": [
+        "healthcare",
+        "blood-bank",
+        "multi-agent",
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "Which platelet units are approaching expiry?",
+        "Can NIMS safely transfer a platelet unit to CARE Banjara Hills?",
+        "Find a safe transfer destination or alternative partner donor for CARE.",
+        "Why did PlateletFlow recommend KEEP for NIMS to CARE?",
+        "Show pending transfer proposals and history.",
+        "Can you prescribe a platelet transfusion dose for a patient?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://plateletflow-central.vercel.app/api/llm",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://generativelanguage.googleapis.com/v1beta/openai"
+  },
+  "allowed_peers": [
+    "https://plateletflow-partner-network.vercel.app"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only verified Partner Hospital Networks listed in allowed_peers after explicit visitor consent, plus validated same-origin clinical site actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "plateletflow_central",
+    "front_man": "network_coordination_agent",
+    "available": false,
+    "reason": "Static Open Agentic Web manifest; clinical tool actions run via browser site-actions and action bridge."
+  },
+  "theme": {
+    "primary": "#0F172A"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "plateletflow_central",
+        "front_man": "network_coordination_agent",
+        "aliases": [
+          "plateletflow_central",
+          "network_coordination_agent"
+        ],
+        "url": "plateletflow_central"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_hospital_inventory",
+      "get_expiring_platelets",
+      "get_hospital_demand",
+      "calculate_shortage_risk",
+      "evaluate_transfer",
+      "find_partner_hospitals",
+      "request_partner_inventory",
+      "prepare_transfer_proposal",
+      "approve_transfer",
+      "reject_transfer",
+      "get_transfer_history"
+    ]
+  }
+}

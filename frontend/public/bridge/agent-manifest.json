@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "plateletflow_central"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

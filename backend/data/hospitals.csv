@@ -1,0 +1,6 @@
+hospital_id,name,short_name,tier,area,lat,lng,hard_floor,risk_ceiling,transit_to_NIMS,transit_to_OSMANIA,transit_to_GANDHI,transit_to_CARE,transit_to_YASHODA
+NIMS,"NIMS Blood Bank, Punjagutta",NIMS Punjagutta,Level 1 Trauma / Govt,"Punjagutta, Hyderabad",17.4222,78.4519,2,0.35,0.0,0.5,0.42,0.22,0.15
+OSMANIA,"Osmania General Hospital Blood Bank, Afzalgunj",Osmania Afzalgunj,Major Govt Trauma,"Afzalgunj, Hyderabad",17.3738,78.4744,2,0.35,0.5,0.0,0.45,0.45,0.48
+GANDHI,"Gandhi Hospital Blood Centre, Musheerabad",Gandhi Musheerabad,Govt Tertiary,"Musheerabad, Hyderabad",17.4243,78.5045,2,0.35,0.42,0.45,0.0,0.5,0.38
+CARE,"CARE Hospitals Blood Centre, Banjara Hills",CARE Banjara Hills,Private Multi-Specialty,"Banjara Hills, Hyderabad",17.4126,78.4482,2,0.35,0.22,0.45,0.5,0.0,0.25
+YASHODA,"Yashoda Hospitals Blood Centre, Somajiguda",Yashoda Somajiguda,Private High-Volume,"Somajiguda, Hyderabad",17.4267,78.4567,2,0.35,0.15,0.48,0.38,0.25,0.0

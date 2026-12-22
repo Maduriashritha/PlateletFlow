@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "plateletflow_central",
+      "front_man": "network_coordination_agent",
+      "aliases": [
+        "plateletflow_central",
+        "network_coordination_agent"
+      ],
+      "url": "plateletflow_central"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

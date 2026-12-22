@@ -1,0 +1,80 @@
+{
+  "brand": "Partner Hospital Blood Bank Network (CARE & Yashoda)",
+  "networks": [
+    {
+      "name": "partner_hospital_network",
+      "front_man": "partner_hospital_coordinator",
+      "hocon": "./partner_hospital_network.network.json",
+      "description": "Independently addressable Partner Hospital Agent Network representing CARE Banjara Hills and Yashoda Somajiguda (simulated Hyderabad reference data).",
+      "tags": [
+        "healthcare",
+        "blood-bank",
+        "partner-hospital-network",
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "What platelet units are currently available at CARE and Yashoda?",
+        "Can Yashoda safely donate an O- platelet unit to another Hyderabad hospital?",
+        "What is the 12-hour stockout risk at CARE Banjara Hills right now?",
+        "Can you prescribe a patient transfusion dosage?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://plateletflow-central.vercel.app/api/llm",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://generativelanguage.googleapis.com/v1beta/openai"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Read-only Partner Hospital Network exposing simulated inventory and Poisson demand telemetry to verified Open Agentic Web callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "partner_hospital_network",
+    "front_man": "partner_hospital_coordinator",
+    "available": false,
+    "reason": "Static Open Agentic Web partner bundle; cross-origin reads execute via the action bridge."
+  },
+  "theme": {
+    "primary": "#0F172A"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "partner_hospital_network",
+        "front_man": "partner_hospital_coordinator",
+        "aliases": [
+          "partner_hospital_network",
+          "partner_hospital_coordinator"
+        ],
+        "url": "partner_hospital_network"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_partner_inventory",
+      "get_partner_demand_risk"
+    ]
+  }
+}

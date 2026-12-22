@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "partner_hospital_network",
+      "front_man": "partner_hospital_coordinator",
+      "aliases": [
+        "partner_hospital_network",
+        "partner_hospital_coordinator"
+      ],
+      "url": "partner_hospital_network"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

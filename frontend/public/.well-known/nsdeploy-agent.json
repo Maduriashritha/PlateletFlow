@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "plateletflow_central",
+  "front_man": "network_coordination_agent",
+  "available": false,
+  "reason": "Static Open Agentic Web manifest; clinical tool actions run via browser site-actions and action bridge."
+}

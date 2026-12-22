@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "partner_hospital_network",
+  "front_man": "partner_hospital_coordinator",
+  "available": false,
+  "reason": "Static Open Agentic Web partner bundle; cross-origin reads execute via the action bridge."
+}
